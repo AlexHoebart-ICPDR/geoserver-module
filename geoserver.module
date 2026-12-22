@@ -222,21 +222,20 @@ function geoserver_login($username, $password) {
   curl_setopt($request, CURLOPT_SSL_VERIFYPEER, FALSE); // skips certificate verification entirely
   $header = curl_exec($request);
   $http_code = curl_getinfo($request, CURLINFO_HTTP_CODE);
-  curl_close($request);
+  $request = NULL; // PHP 8: curl_close() is a no-op; destroying the handle flushes the cookie jar
 
   $cookies = geoserver_parse_cookiefile($file);
-  # Bug fix: file is only written after request, so reading Cookies from header
-  if (empty($cookies)) {
-    preg_match_all('|Set-Cookie: (.*);|U', $header, $results);
-    parse_str($results[1][0], $cookies);
+  # Fallback if file is only written after request, reading Cookies from header
+  if (empty($cookies) && preg_match_all('/^set-cookie:\s*([^=]+)=([^;\r\n]*)/mi', $header, $m)) {
+    $cookies = array_combine($m[1], $m[2]);
   }
 
   if ($http_code >= 200 && $http_code < 400) {
 
     if (isset($cookies['JSESSIONID'])) {
 
-      preg_match('/Location:(.*?)\n/', $header, $matches);
-      $location_url = parse_url(array_pop($matches));
+      preg_match('/^location:\s*(\S+)/mi', $header, $matches);
+      $location_url = parse_url(isset($matches[1]) ? $matches[1] : '');
       $location_path = isset($location_url['query']) ? $location_url['query'] : '';
 
       if (strpos($location_path, 'error=true') === FALSE) {
